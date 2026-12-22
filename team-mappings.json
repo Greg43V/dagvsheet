@@ -5,6 +5,7 @@
   "mappings": {
     "Arsenal": "afc",
     "Aston Villa": "avfc",
+    "Aston": "avfc",
     "Bournemouth": "afcb",
     "AFC Bournemouth": "afcb",
     "Borussia Dortmund": "dortmund",
@@ -18,6 +19,7 @@
     "City": "mcfc",
     "Coventry City": "coventry",
     "Crystal Palace": "cpfc",
+    "Crystal Palace FC": "cpfc",
     "Everton": "efc",
     "Fulham": "ffc",
     "FC Shakhtar Donetsk": "shakthar",
