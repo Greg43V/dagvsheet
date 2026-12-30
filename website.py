@@ -75,6 +75,9 @@ def create_website(connection=None, snapshots=None, arsenal=None, greg=None):
             return redirect('/', code=303)
         try:
             g.browser['after_login'] = '/arsenal' if request.args.get('view') == 'greg' else '/'
+            row = request.args.get('row', '')
+            if g.browser['after_login'] == '/arsenal' and row.isascii() and row.isdecimal() and len(row) <= 7 and 2 <= int(row) <= 1000000:
+                g.browser['after_login'] += '?row=' + str(int(row))
             return redirect(connection.authorize(g.browser, write=request.args.get('arsenal') == '1'), code=303)
         except ConnectionError as error:
             g.browser['error'] = str(error)

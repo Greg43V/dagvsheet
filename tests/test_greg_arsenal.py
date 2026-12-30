@@ -276,3 +276,14 @@ class GregRouteTests(unittest.TestCase):
         self.connection.finish = Mock()
         self.assertEqual(self.client.get('/oauth/callback').headers['Location'], '/arsenal')
 
+    def test_sheet_row_survives_google_connection_without_starting_generation(self):
+        self.client.get('/connect?arsenal=1&view=greg&row=250')
+        self.assertEqual(self.browser['after_login'], '/arsenal?row=250')
+        self.connection.finish = Mock()
+        self.assertEqual(self.client.get('/oauth/callback').headers['Location'], '/arsenal?row=250')
+        for row in ('//elsewhere', '1', '-3', '1000001', '2%26confirmed=true'):
+            self.client.get('/connect?arsenal=1&view=greg&row=' + row)
+            self.assertEqual(self.browser['after_login'], '/arsenal')
+        self.assertEqual(self.vault.calls, [])
+        self.assertEqual(self.sheet.reads, [])
+

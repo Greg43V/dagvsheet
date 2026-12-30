@@ -2,7 +2,9 @@
 
 Open `/arsenal` from **Arsenal links from Greg worksheet** on the buying desk.
 Choose an existing account row, confirm generation and save its one-time iOS and
-Android links in the same row. No email, password or membership needs to be typed.
+Android links in the same row. The **Generate links** column (AF) in Arsenal 26/27
+also opens the confirmation for that exact row; Google sign-in preserves the
+selection. Opening the link only previews the row and never starts paid generation. No email, password or membership needs to be typed.
 The API contract is from the user-supplied Ticket Vault PDF, including credential
 modules, job status, Arsenal details and one-time generation.
 
@@ -19,6 +21,12 @@ use. The separate `Arsenal links` tab in this workbook is not modified.
 - A: the latest Arsenal vs fixture heading above the account row.
 - X: one-time iOS link. Y: one-time Android link. Only these destination values
   are written, as literal RAW values, then verified by reading them back.
+
+AF contains row-relative HYPERLINK formulas only. Their URL includes the current
+row number, never credentials. Blank/non-account rows display no action; rows
+with X/Y links display **View links**. Formulas are filled through row 6953; copy
+the formula into additional rows if the grid is extended. Existing output links
+are still protected from replacement.
 
 Payment columns B:D are never read. Passwords never reach the browser or request
 journal and are never logged. Existing digital wallet links in V/W, formatting,
@@ -55,7 +63,8 @@ disabled. Profit snapshots and buying-desk functions continue independently.
 
 ## Use and costs
 
-1. Open **Arsenal links from Greg worksheet**. Connect Google if prompted.
+1. Click **Generate links** in column AF of the account row, or open **Arsenal
+   links from Greg worksheet** on the buying desk. Connect Google if prompted.
 2. Filter the fixture or search the email, name, supporter ID or row. Rows with
    existing X/Y links are hidden by default; choose **All accounts** to see them.
 3. Click **Generate one-time link** on the intended row. Review email, fixture,
