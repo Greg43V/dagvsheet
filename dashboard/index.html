@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Buying desk · DagvSheet</title><link rel="stylesheet" href="/dashboard.css"><script defer src="/dashboard.js"></script></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Buying desk · DagvSheet</title><link rel="stylesheet" href="/dashboard.css"><script defer src="/dashboard.js"></script><script defer src="/arsenal.js"></script></head>
 <body>
 <aside class="sidebar"><a href="/" class="brand"><span class="brandmark">d.</span><span>DagvSheet<small>SALES WORKSPACE</small></span></a><p class="navlabel">WORKSPACE</p><a class="navitem active" href="/" aria-current="page"><span>▤</span> Buying desk <span class="navarrow">›</span></a><a class="navitem" href="https://docs.google.com/spreadsheets/d/1RZTx1fJYR8l5tGcPTue70xOq50qVsXWETvKPULnQV44/edit#gid=1800395594" target="_blank" rel="noopener noreferrer"><span>▦</span> Open source sheet <span class="navarrow">›</span></a><div class="sidebarfoot"><span class="source-dot"></span><div>Google Sheets<small id="connection-label">Sign in to connect</small></div></div></aside>
-<div class="workspace"><header class="topbar"><div>Workspace <span>/</span> <strong>Buying desk</strong></div><div class="topactions"><span class="readonly">◈ Read-only dashboard</span><button id="disconnect" class="textbutton" hidden>Sign out</button></div></header>
+<div class="workspace"><header class="topbar"><div>Workspace <span>/</span> <strong>Buying desk</strong></div><div class="topactions"><span class="readonly">◈ Arsenal links generated only on request</span><button id="disconnect" class="textbutton" hidden>Sign out</button></div></header>
 <main>
 <section class="pageheading"><div><p class="eyebrow">YOUR MATCHDAY COMMAND CENTRE</p><h1>The buying desk<span>.</span></h1><p class="subtitle">Every match. Every order. Your next move, in focus.</p></div><button id="refresh" class="refresh" disabled><span>↻</span> Refresh orders</button></section>
 <div id="notice" class="notice" role="status" hidden></div>
@@ -27,4 +27,14 @@
 <footer><span>All recorded orders · No date or cancellation exclusions</span><span>DagvSheet <span class="footer-dot">●</span> Your sheet stays the source</span></footer>
 </main></div>
 <dialog id="copy-dialog" class="copy-dialog" aria-labelledby="copy-title" aria-describedby="copy-description"><h2 id="copy-title">Copy unallocated orders</h2><p id="copy-description">Your browser couldn't copy automatically. Copy the selected text below: section, quantity and unit sale price.</p><textarea id="copy-text" readonly rows="10" aria-label="Unallocated orders to copy" spellcheck="false"></textarea><button id="copy-close" class="copybutton" type="button">Close</button></dialog>
+<dialog id="arsenal-dialog" class="arsenal-dialog" aria-labelledby="arsenal-title">
+<div class="arsenal-heading"><h2 id="arsenal-title">Generate Arsenal links</h2><button id="arsenal-close" class="textbutton" type="button">Close</button></div>
+<p id="arsenal-order"></p><p id="arsenal-allocation" class="smalltext"></p>
+<p id="arsenal-message" role="status" aria-live="polite"></p>
+<a id="arsenal-permission" class="primary" href="/connect?arsenal=1" hidden>Connect Google to save links</a>
+<form id="arsenal-form" hidden><label>Match date<input id="arsenal-date" type="date" required></label><label>Allocated membership numbers<textarea id="arsenal-members" rows="5" required placeholder="One membership number per ticket, one per line" spellcheck="false"></textarea></label><p class="smalltext">Use the membership numbers allocated to this order. Supplier names and email addresses cannot identify a specific ticket.</p><button id="arsenal-preview" class="copybutton" type="submit">Review memberships and seats</button></form>
+<div id="arsenal-review" hidden><p id="arsenal-fixture"></p><div class="tablewrap"><table class="arsenal-member-table"><thead><tr><th>Membership</th><th>Holder</th><th>Current game</th><th>Seat</th></tr></thead><tbody id="arsenal-preview-rows"></tbody></table></div><p id="arsenal-cost"></p><p class="smalltext">The automatic fixture check matches the opponent. Confirm the match date in TicketVault as well.</p><label class="arsenal-confirm"><input id="arsenal-confirm" type="checkbox">I checked that these memberships, seats and fixture belong to this order on the selected match date.</label><button id="arsenal-generate" class="copybutton" type="button" disabled>Generate and save links</button><button id="arsenal-edit" class="textbutton" type="button">Edit memberships</button></div>
+<div id="arsenal-results" aria-live="polite"></div><div id="arsenal-history"></div>
+<p class="smalltext">One link is saved per ticket in the Arsenal links sheet. Closing this window does not cancel a job already submitted to TicketVault. Reopen this order to check its saved requests.</p>
+</dialog>
 </body></html>

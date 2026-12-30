@@ -1,5 +1,6 @@
-"""Railway website. Read-only, Google-authorized access per browser session."""
+"""Railway website, with an explicit editor-only Arsenal generation workflow."""
 import os
+import secrets
 import sqlite3
 import time
 from flask import Flask, g, jsonify, redirect, request, send_from_directory
@@ -7,9 +8,10 @@ from flask import Flask, g, jsonify, redirect, request, send_from_directory
 from app import App, ConnectionError, ROOT, google_json
 from orders import read_orders
 from profit import configured_snapshots, read_profit
+from arsenal import ArsenalError, configured_links, fingerprint
 
 
-def create_website(connection=None, snapshots=None):
+def create_website(connection=None, snapshots=None, arsenal=None):
     origin = os.getenv('APP_BASE_URL')
     if not origin and os.getenv('RAILWAY_PUBLIC_DOMAIN'):
         origin = 'https://' + os.environ['RAILWAY_PUBLIC_DOMAIN']
@@ -18,7 +20,8 @@ def create_website(connection=None, snapshots=None):
     # Never infer OAuth redirects from an untrusted incoming Host header.
     connection = connection or App(origin or 'http://127.0.0.1:8000')
     site = Flask(__name__, static_folder=None)
-    site.config['MAX_CONTENT_LENGTH'] = 4096
+    site.config['MAX_CONTENT_LENGTH'] = 16384
+    arsenal = arsenal or configured_links(connection.sheet_id)
     snapshots = snapshots or configured_snapshots(connection.sheet_id, site.logger)
     snapshots.start()
 
@@ -48,12 +51,14 @@ def create_website(connection=None, snapshots=None):
 
     @site.get('/dashboard.css')
     @site.get('/dashboard.js')
+    @site.get('/arsenal.js')
     def assets():
         return send_from_directory(ROOT / 'dashboard', request.path[1:])
 
     @site.get('/api/status')
     def status():
         return jsonify(connected=bool(g.browser.get('token')) and g.browser.get('token_expires', 0) > time.time(),
+                       arsenalReady=arsenal.ready(), sheetWrite=bool(g.browser.get('sheet_write')),
                        error=g.browser.pop('error', None))
 
     @site.get('/connect')
@@ -62,7 +67,7 @@ def create_website(connection=None, snapshots=None):
             g.browser['error'] = 'Generate a Railway domain or set APP_BASE_URL before connecting Google.'
             return redirect('/', code=303)
         try:
-            return redirect(connection.authorize(g.browser), code=303)
+            return redirect(connection.authorize(g.browser, write=request.args.get('arsenal') == '1'), code=303)
         except ConnectionError as error:
             g.browser['error'] = str(error)
             return redirect('/', code=303)
@@ -104,6 +109,86 @@ def create_website(connection=None, snapshots=None):
         g.browser.clear()
         g.browser['expires'] = time.time() + 28800
         return jsonify(disconnected=True)
+
+    def arsenal_access(*, write=False):
+        if request.headers.get('Origin') != connection.base_url:
+            raise ArsenalError('Request origin denied.', 'origin_denied', 403)
+        if not g.browser.get('token') or g.browser.get('token_expires', 0) <= time.time():
+            raise ArsenalError('Sign in with Google to continue.', 'sign_in_required', 401)
+        if write and not g.browser.get('sheet_write'):
+            raise ArsenalError('Connect Google with permission to save Arsenal links.', 'sheet_write_required', 403)
+        if not arsenal.ready():
+            raise ArsenalError('Arsenal links needs TICKETVAULT_API_KEY and persistent storage in Railway.', 'setup_required', 503)
+
+    def current_order(row):
+        if type(row) is not int or row < 2:
+            raise ArsenalError('Choose a current source order.')
+        # Re-read through this browser's Google grant on every action, including polls.
+        payload = read_orders(lambda url: google_json(url, token=g.browser['token']), spreadsheet_id=connection.sheet_id)
+        matches = [o for o in payload['orders'] if o['sourceRow'] == row]
+        if len(matches) != 1:
+            raise ArsenalError('The source order is no longer at that row. Refresh orders.', 'source_changed', 409)
+        return matches[0]
+
+    def json_body():
+        value = request.get_json(silent=True)
+        if not isinstance(value, dict):
+            raise ArsenalError('Send a JSON request.')
+        return value
+
+    @site.post('/api/arsenal/preview')
+    def arsenal_preview():
+        arsenal_access(write=True)
+        data = json_body()
+        order = current_order(data.get('sourceRow'))
+        arsenal.sheet_factory(g.browser['token']).verify_editor()
+        preview = arsenal.preview(order, data.get('memberships'), data.get('matchDate'))
+        preview['createdAt'] = time.time()
+        preview_id = secrets.token_urlsafe(24)
+        pending = g.browser.setdefault('arsenal_previews', {})
+        for key in list(pending):
+            if time.time() - pending[key]['createdAt'] > 600:
+                del pending[key]
+        if len(pending) >= 10:
+            raise ArsenalError('Too many open previews. Close an old preview or wait ten minutes.')
+        pending[preview_id] = preview
+        saved = arsenal.journal.for_order(connection.sheet_id, fingerprint(order))
+        return jsonify(previewId=preview_id, members=preview['members'], expectedGame=preview['opponent'],
+                       matchDate=preview['date'], maximumCredits=len(preview['numbers']),
+                       existingRequests=[arsenal.public(j) for j in saved])
+
+    @site.post('/api/arsenal/generate')
+    def arsenal_generate():
+        arsenal_access(write=True)
+        data = json_body()
+        preview_id = data.get('previewId')
+        if not isinstance(preview_id, str) or data.get('confirmed') is not True:
+            raise ArsenalError('Review and confirm the fixture, seats, memberships and credit cost first.')
+        preview = g.browser.get('arsenal_previews', {}).get(preview_id)
+        if not preview or time.time() - preview['createdAt'] > 600:
+            raise ArsenalError('The preview expired. Review this order again.')
+        order = current_order(preview['order']['sourceRow'])
+        result = arsenal.start(preview, order, g.browser['token'])
+        return jsonify(result)
+
+    @site.post('/api/arsenal/jobs/<job_id>/sync')
+    def arsenal_sync(job_id):
+        arsenal_access(write=True)
+        job = arsenal.journal.get(job_id)
+        if job['sheet'] != connection.sheet_id:
+            raise ArsenalError('Saved request not found.', 'not_found', 404)
+        order = current_order(job['order']['sourceRow'])
+        return jsonify(arsenal.sync(job_id, order, g.browser['token']))
+
+    @site.post('/api/arsenal/requests')
+    def arsenal_requests():
+        arsenal_access(write=True)
+        order = current_order(json_body().get('sourceRow'))
+        return jsonify(requests=[arsenal.public(j) for j in arsenal.journal.for_order(connection.sheet_id, fingerprint(order))])
+
+    @site.errorhandler(ArsenalError)
+    def arsenal_error(error):
+        return jsonify(error=str(error), code=error.code), error.status
 
     @site.errorhandler(ConnectionError)
     def google_error(error):

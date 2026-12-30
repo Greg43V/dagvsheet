@@ -50,6 +50,9 @@ def parse_orders(rows, *, spreadsheet_id=DEFAULT_SHEET):
             issues.append('Check purchase price')
         orders.append({
             'sourceRow': row_number, 'orderNumber': str(cell('order no')).strip(),
+            'eventDate': str(cell('event date')).strip() if 'event date' in headers else '',
+            'allocationText': str(cell('allocation')).strip() if 'allocation' in headers else '',
+            'seatInfo': str(cell('seat info')).strip() if 'seat info' in headers else '',
             'orderId': order_id, 'home': mappings.get(normalize(home), home),
             'away': mappings.get(normalize(away), away),
             'section': str(cell('cat')).strip(), 'quantity': quantity,

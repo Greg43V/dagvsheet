@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parent
 SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly'
+WRITE_SCOPE = 'https://www.googleapis.com/auth/spreadsheets'
 DEFAULT_SHEET = '1RZTx1fJYR8l5tGcPTue70xOq50qVsXWETvKPULnQV44'
 
 
@@ -95,14 +96,15 @@ class App:
     def credentials_for_google(self):
         return self.credentials if self.credentials is not None else load_credentials()
 
-    def authorize(self, session):
+    def authorize(self, session, *, write=False):
         credentials = self.credentials_for_google()
         state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
-        session['oauth'] = {'state': state, 'verifier': verifier, 'created': time.time()}
+        scope = WRITE_SCOPE if write else SCOPE
+        session['oauth'] = {'state': state, 'verifier': verifier, 'created': time.time(), 'scope': scope}
         return 'https://accounts.google.com/o/oauth2/v2/auth?' + urllib.parse.urlencode({
             'client_id': credentials['client_id'], 'redirect_uri': self.callback,
-            'response_type': 'code', 'scope': SCOPE, 'state': state,
+            'response_type': 'code', 'scope': scope, 'state': state,
             'code_challenge': challenge, 'code_challenge_method': 'S256',
         })
 
@@ -119,9 +121,12 @@ class App:
             **self.credentials_for_google(), 'grant_type': 'authorization_code',
             'code': code, 'redirect_uri': self.callback, 'code_verifier': pending['verifier'],
         })
-        if not token.get('access_token') or SCOPE not in token.get('scope', '').split():
+        scopes = token.get('scope', '').split()
+        required = pending.get('scope', SCOPE)
+        if not token.get('access_token') or (required not in scopes and not (required == SCOPE and WRITE_SCOPE in scopes)):
             raise ConnectionError('Google did not grant the requested sheet access.')
         session['token'] = token['access_token']
+        session['sheet_write'] = WRITE_SCOPE in scopes
         session['token_expires'] = time.time() + int(token.get('expires_in', 3600)) - 30
 
     def read_sheet(self, session):

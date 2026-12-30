@@ -1,4 +1,4 @@
-# Deploy the read-only order dashboard on Railway
+# Deploy the order dashboard on Railway
 
 Railway can run the website and its backend in one service. Netlify is not
 required for this version. Existing Railway plan allowances and usage pricing
@@ -17,8 +17,10 @@ still apply; no deployment has been performed by this setup task.
   order as `Section | Qty | £unit sale price`. Section/search filters and sorting
   apply, including orders beyond the displayed page. Order IDs and match details
   are omitted. A manual-copy dialog is available if browser clipboard access fails.
-- Team names use saved mappings for display only; the dashboard does not modify
-  the sheet. All dates/orders are included; cancellations are not inferred.
+- Team names use saved mappings for display only. All dates/orders are included;
+  cancellations are not inferred. The optional manual Arsenal link generator
+  writes only its dedicated tab: see [ARSENAL_LINKS.md](ARSENAL_LINKS.md) for the
+  TicketVault key, persistent journal and separate Google editor-consent setup.
 
 ## Railway deployment
 
@@ -50,7 +52,8 @@ still apply; no deployment has been performed by this setup task.
    read the spreadsheet. A successful health check is not a sign-in check.
 
 Do not paste credentials into GitHub files or chat. Interactive views use the signed-in
-user's read-only Google token. Optional unattended profit snapshots use the existing
+user's read-only Google token, except the explicit Arsenal action which requests
+editor consent and checks spreadsheet edit permission. Optional unattended profit snapshots use the existing
 shared service account configured securely as described below. Access tokens remain on the server and are not
 returned to browser JavaScript. Users sign in again after token expiry (about an
 hour), restart, or redeployment. Logs exclude URL access records to avoid recording

@@ -30,6 +30,7 @@ function connection(value) {
     $('copy-status').textContent = '';
   }
   updateCopyButton();
+  if (typeof window.arsenalConnection === 'function') window.arsenalConnection(value);
 }
 function options(id, pairs, first) {
   const selected = $(id).value;
@@ -132,7 +133,9 @@ function render() {
     if (order.issues.length) { const flag = element('span', '⚑', 'issue'); flag.title = order.issues.join(' · '); flag.setAttribute('aria-label', flag.title); qty.append(flag); }
     tr.append(qty, element('td', money(order.unitPrice), 'numeric unitprice'), element('td', money(order.totalSales), 'numeric moneytotal'));
     const allocation = element('td'); allocation.append(element('span', { unallocated: 'Unallocated', allocated: 'Allocated', review: 'Needs review' }[order.status], `badge ${order.status}`)); tr.append(allocation);
-    const source = element('td'); const link = sourceLink(order, 'Open', 'source-link'); link.setAttribute('aria-label', `Open source row ${order.sourceRow}`); source.append(link); tr.append(source);
+    const source = element('td'); const link = sourceLink(order, 'Open', 'source-link'); link.setAttribute('aria-label', `Open source row ${order.sourceRow}`); source.append(link);
+    if (order.home === 'afc' && typeof window.arsenalOrderButton === 'function') source.append(window.arsenalOrderButton(order));
+    tr.append(source);
     ['Order', 'Match', 'Section / category', 'Quantity', 'Unit sale', 'Total sales', 'Allocation', 'Source'].forEach((label, index) => tr.children[index].dataset.label = label);
     $('orderrows').append(tr);
   });
@@ -249,6 +252,6 @@ $('refresh').addEventListener('click', () => activeView === 'profit' ? refreshPr
 $('clear').addEventListener('click', () => { $('match').value = ''; $('allocation').value = 'unallocated'; $('search').value = ''; $('sort').value = 'source'; $('section').value = ''; visible = 75; rebuildSections(); render(); });
 $('disconnect').addEventListener('click', async () => { try { await api('/disconnect', { method: 'POST' }); orders = []; loaded = false; connection(false); render(); window.location.replace('/'); } catch (error) { notice(error.message); } });
 (async () => {
-  try { const status = await api('/api/status'); connection(status.connected); if (status.error) notice(status.error); if (status.connected) await refresh(); }
+  try { const status = await api('/api/status'); window.arsenalCapabilities = status; connection(status.connected); if (status.error) notice(status.error); if (status.connected) await refresh(); }
   catch (error) { connection(false); notice(error.message); }
 })();
