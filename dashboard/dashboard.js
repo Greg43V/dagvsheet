@@ -134,7 +134,6 @@ function render() {
     tr.append(qty, element('td', money(order.unitPrice), 'numeric unitprice'), element('td', money(order.totalSales), 'numeric moneytotal'));
     const allocation = element('td'); allocation.append(element('span', { unallocated: 'Unallocated', allocated: 'Allocated', review: 'Needs review' }[order.status], `badge ${order.status}`)); tr.append(allocation);
     const source = element('td'); const link = sourceLink(order, 'Open', 'source-link'); link.setAttribute('aria-label', `Open source row ${order.sourceRow}`); source.append(link);
-    if (order.home === 'afc' && typeof window.arsenalOrderButton === 'function') source.append(window.arsenalOrderButton(order));
     tr.append(source);
     ['Order', 'Match', 'Section / category', 'Quantity', 'Unit sale', 'Total sales', 'Allocation', 'Source'].forEach((label, index) => tr.children[index].dataset.label = label);
     $('orderrows').append(tr);

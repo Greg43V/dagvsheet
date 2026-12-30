@@ -19,8 +19,9 @@ still apply; no deployment has been performed by this setup task.
   are omitted. A manual-copy dialog is available if browser clipboard access fails.
 - Team names use saved mappings for display only. All dates/orders are included;
   cancellations are not inferred. The optional manual Arsenal link generator
-  writes only its dedicated tab: see [ARSENAL_LINKS.md](ARSENAL_LINKS.md) for the
-  TicketVault key, persistent journal and separate Google editor-consent setup.
+  reads Greg worksheet logins on confirmation and writes only the selected row’s
+  X/Y. See [ARSENAL_LINKS.md](ARSENAL_LINKS.md) for the TicketVault key, persistent
+  journal and separate Google editor-consent setup.
 
 ## Railway deployment
 

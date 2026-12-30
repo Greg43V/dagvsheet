@@ -9,12 +9,15 @@ the user's existing Railway subscription; see RAILWAY.md. The existing productio
 address is `https://dagvsheet-production.up.railway.app`. Google browser authorization
 on that domain is required. The older Mac download is a connection starter, not this website.
 
-Order viewing uses the signed-in user's read-only access. An optional **Arsenal
-links** action requests separate Google editor permission, previews explicitly
-entered memberships, and manually generates TicketVault one-time passes into a
-dedicated tab. See [ARSENAL_LINKS.md](ARSENAL_LINKS.md) for secure setup, costs and
-recovery. It never invokes the team-mapping writer. Order data is not served
-before sign-in.
+Order viewing uses the signed-in user's read-only access. **Arsenal links from Greg
+worksheet** opens `/arsenal`: select an account row from **GREG WORKSHEET 26/27 →
+Arsenal 26/27**, confirm generation, and the server uses its F/G email/password to
+prepare digital passes and generate the matching one-time pass. It saves iOS and
+Android links in that same row's X/Y columns. No membership typing is needed;
+shared logins use the row's supporter ID or ask you to choose a returned member.
+See [ARSENAL_LINKS.md](ARSENAL_LINKS.md) for Google editor permission, secure setup,
+credit costs and recovery. It never invokes the team-mapping writer. Account and
+order data are not served before sign-in.
 
 First milestone: securely authorize Google and preview the selected private tab.
 The browser starter requests read-only Google access. The cloud service-account

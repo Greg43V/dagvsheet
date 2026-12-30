@@ -9,9 +9,10 @@ from app import App, ConnectionError, ROOT, google_json
 from orders import read_orders
 from profit import configured_snapshots, read_profit
 from arsenal import ArsenalError, configured_links, fingerprint
+from greg_arsenal import GregArsenal
 
 
-def create_website(connection=None, snapshots=None, arsenal=None):
+def create_website(connection=None, snapshots=None, arsenal=None, greg=None):
     origin = os.getenv('APP_BASE_URL')
     if not origin and os.getenv('RAILWAY_PUBLIC_DOMAIN'):
         origin = 'https://' + os.environ['RAILWAY_PUBLIC_DOMAIN']
@@ -22,6 +23,7 @@ def create_website(connection=None, snapshots=None, arsenal=None):
     site = Flask(__name__, static_folder=None)
     site.config['MAX_CONTENT_LENGTH'] = 16384
     arsenal = arsenal or configured_links(connection.sheet_id)
+    greg = greg or GregArsenal(arsenal)
     snapshots = snapshots or configured_snapshots(connection.sheet_id, site.logger)
     snapshots.start()
 
@@ -49,16 +51,21 @@ def create_website(connection=None, snapshots=None, arsenal=None):
     def home():
         return send_from_directory(ROOT / 'dashboard', 'index.html')
 
+    @site.get('/arsenal')
+    def greg_page():
+        return send_from_directory(ROOT / 'dashboard', 'greg-arsenal.html')
+
     @site.get('/dashboard.css')
     @site.get('/dashboard.js')
     @site.get('/arsenal.js')
+    @site.get('/greg-arsenal.js')
     def assets():
         return send_from_directory(ROOT / 'dashboard', request.path[1:])
 
     @site.get('/api/status')
     def status():
         return jsonify(connected=bool(g.browser.get('token')) and g.browser.get('token_expires', 0) > time.time(),
-                       arsenalReady=arsenal.ready(), sheetWrite=bool(g.browser.get('sheet_write')),
+                       arsenalReady=arsenal.ready(), gregReady=greg.ready(), sheetWrite=bool(g.browser.get('sheet_write')),
                        error=g.browser.pop('error', None))
 
     @site.get('/connect')
@@ -67,6 +74,7 @@ def create_website(connection=None, snapshots=None, arsenal=None):
             g.browser['error'] = 'Generate a Railway domain or set APP_BASE_URL before connecting Google.'
             return redirect('/', code=303)
         try:
+            g.browser['after_login'] = '/arsenal' if request.args.get('view') == 'greg' else '/'
             return redirect(connection.authorize(g.browser, write=request.args.get('arsenal') == '1'), code=303)
         except ConnectionError as error:
             g.browser['error'] = str(error)
@@ -78,7 +86,7 @@ def create_website(connection=None, snapshots=None, arsenal=None):
             connection.finish(g.browser, request.args.to_dict(flat=False))
         except ConnectionError as error:
             g.browser['error'] = str(error)
-        return redirect('/', code=303)
+        return redirect(g.browser.pop('after_login', '/'), code=303)
 
     @site.get('/api/orders')
     def orders():
@@ -189,6 +197,66 @@ def create_website(connection=None, snapshots=None, arsenal=None):
     @site.errorhandler(ArsenalError)
     def arsenal_error(error):
         return jsonify(error=str(error), code=error.code), error.status
+
+    def greg_access(*, write=False, configured=True):
+        if write and request.headers.get('Origin') != connection.base_url:
+            raise ArsenalError('Request origin denied.', 'origin_denied', 403)
+        if not g.browser.get('token') or g.browser.get('token_expires', 0) <= time.time():
+            raise ArsenalError('Sign in with Google to open Greg accounts.', 'sign_in_required', 401)
+        if write and not g.browser.get('sheet_write'):
+            raise ArsenalError('Connect Google with permission to save the generated links.', 'sheet_write_required', 403)
+        if configured and not greg.ready():
+            raise ArsenalError('Arsenal generation needs the TicketVault key and persistent storage configured in Railway.', 'setup_required', 503)
+
+    @site.get('/api/arsenal/greg/accounts')
+    def greg_accounts():
+        greg_access(configured=False)
+        return jsonify(accounts=greg.sheet_factory(g.browser['token']).accounts())
+
+    @site.post('/api/arsenal/greg/preview')
+    def greg_preview():
+        greg_access(write=True)
+        preview = greg.preview(json_body().get('sourceRow'), g.browser['token'])
+        preview['createdAt'] = time.time()
+        key = secrets.token_urlsafe(24)
+        pending = g.browser.setdefault('greg_previews', {})
+        for old in list(pending):
+            if time.time() - pending[old]['createdAt'] > 600:
+                del pending[old]
+        if len(pending) >= 10:
+            del pending[min(pending, key=lambda p: pending[p]['createdAt'])]
+        pending[key] = preview
+        return jsonify(previewId=key, account=preview['account'],
+                       requests=[greg.public(j) for j in greg.jobs(preview['account'])])
+
+    @site.post('/api/arsenal/greg/generate')
+    def greg_generate():
+        greg_access(write=True)
+        data = json_body()
+        key = data.get('previewId')
+        if not isinstance(key, str) or data.get('confirmed') is not True:
+            raise ArsenalError('Confirm the selected account, fixture and TicketVault credit costs first.')
+        preview = g.browser.get('greg_previews', {}).get(key)
+        if not preview or time.time() - preview['createdAt'] > 600:
+            raise ArsenalError('The preview expired. Select the row again.')
+        return jsonify(greg.start(preview, g.browser['token']))
+
+    @site.post('/api/arsenal/greg/jobs/<job_id>/sync')
+    def greg_sync(job_id):
+        greg_access(write=True)
+        data = json_body()
+        selected = data.get('selectedMember')
+        if selected is not None and (not isinstance(selected, str) or data.get('confirmed') is not True):
+            raise ArsenalError('Confirm the selected family membership before generation.')
+        return jsonify(greg.sync(job_id, g.browser['token'], selected))
+
+    @site.post('/api/arsenal/greg/requests')
+    def greg_requests():
+        greg_access(write=True)
+        sheet = greg.sheet_factory(g.browser['token'])
+        sheet.editor()
+        account, _ = sheet.account(json_body().get('sourceRow'))
+        return jsonify(requests=[greg.public(j) for j in greg.jobs(account)])
 
     @site.errorhandler(ConnectionError)
     def google_error(error):
