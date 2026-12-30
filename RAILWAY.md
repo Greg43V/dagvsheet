@@ -18,10 +18,11 @@ still apply; no deployment has been performed by this setup task.
   apply, including orders beyond the displayed page. Order IDs and match details
   are omitted. A manual-copy dialog is available if browser clipboard access fails.
 - Team names use saved mappings for display only. All dates/orders are included;
-  cancellations are not inferred. The optional manual Arsenal link generator
-  reads Greg worksheet logins on confirmation and writes only the selected row’s
-  X/Y. See [ARSENAL_LINKS.md](ARSENAL_LINKS.md) for the TicketVault key, persistent
-  journal and separate Google editor-consent setup.
+  cancellations are not inferred. The manual Arsenal generator supports a native
+  Generate checkbox in Greg worksheet, with one-time bound Apps Script setup. It
+  uses the selected row’s login and writes complete one-time links into X/Y; AF/AG
+  hold the control and status. See [ARSENAL_LINKS.md](ARSENAL_LINKS.md) for costs,
+  the existing Railway key, storage and Google authorization.
 
 ## Railway deployment
 

@@ -9,14 +9,17 @@ the user's existing Railway subscription; see RAILWAY.md. The existing productio
 address is `https://dagvsheet-production.up.railway.app`. Google browser authorization
 on that domain is required. The older Mac download is a connection starter, not this website.
 
-Order viewing uses the signed-in user's read-only access. **Arsenal links from Greg
-worksheet** opens `/arsenal`: select an account row from **GREG WORKSHEET 26/27 →
-Arsenal 26/27**, confirm generation, and the server uses its F/G email/password to
-prepare digital passes and generate the matching one-time pass. It saves iOS and
-Android links in that same row's X/Y columns. No membership typing is needed;
-shared logins use the row's supporter ID or ask you to choose a returned member.
-See [ARSENAL_LINKS.md](ARSENAL_LINKS.md) for Google editor permission, secure setup,
-credit costs and recovery. It never invokes the team-mapping writer. Account and
+Order viewing uses the signed-in user's read-only access. Arsenal links can be
+generated inside **GREG WORKSHEET 26/27 → Arsenal 26/27** using a native Generate
+checkbox. A one-time bound Apps Script installation and Google authorization are
+required; see [google-apps-script/README.md](google-apps-script/README.md). The
+server uses the row's F/G login and saves complete iOS/Android links in the same
+row's X/Y. AF holds the control and AG its progress/member-choice dropdown. No
+password or API key is copied into the script. Team mappings remain manual.
+
+The `/arsenal` website workflow and old AF hyperlinks remain for recovery until
+the native control is installed. See [ARSENAL_LINKS.md](ARSENAL_LINKS.md) for
+Railway configuration, credit costs, safe replacement and recovery. Account and
 order data are not served before sign-in.
 
 First milestone: securely authorize Google and preview the selected private tab.

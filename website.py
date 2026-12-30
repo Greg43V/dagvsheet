@@ -9,7 +9,7 @@ from app import App, ConnectionError, ROOT, google_json
 from orders import read_orders
 from profit import configured_snapshots, read_profit
 from arsenal import ArsenalError, configured_links, fingerprint
-from greg_arsenal import GregArsenal
+from greg_arsenal import GregArsenal, identity
 
 
 def create_website(connection=None, snapshots=None, arsenal=None, greg=None):
@@ -29,7 +29,7 @@ def create_website(connection=None, snapshots=None, arsenal=None, greg=None):
 
     @site.before_request
     def identify_browser():
-        if request.path != '/healthz':
+        if request.path != '/healthz' and not request.path.startswith('/api/arsenal/sheet/'):
             g.sid, g.browser = connection.session(request.headers.get('Cookie'))
 
     @site.after_request
@@ -54,6 +54,10 @@ def create_website(connection=None, snapshots=None, arsenal=None, greg=None):
     @site.get('/arsenal')
     def greg_page():
         return send_from_directory(ROOT / 'dashboard', 'greg-arsenal.html')
+
+    @site.get('/arsenal-sheet-setup.gs')
+    def sheet_script():
+        return send_from_directory(ROOT / 'google-apps-script', 'ArsenalLinks.gs', mimetype='text/plain')
 
     @site.get('/dashboard.css')
     @site.get('/dashboard.js')
@@ -260,6 +264,65 @@ def create_website(connection=None, snapshots=None, arsenal=None, greg=None):
         sheet.editor()
         account, _ = sheet.account(json_body().get('sourceRow'))
         return jsonify(requests=[greg.public(j) for j in greg.jobs(account)])
+
+    def sheet_token():
+        # Apps Script sends its own Google OAuth token. Browser cookies never
+        # authorize these routes, and a cross-origin browser cannot supply it.
+        if request.headers.get('Origin') not in (None, connection.base_url):
+            raise ArsenalError('Request origin denied.', 'origin_denied', 403)
+        auth = request.headers.get('Authorization', '')
+        token = auth[7:] if auth.startswith('Bearer ') else ''
+        if not token or len(token) > 8192 or any(c.isspace() for c in token):
+            raise ArsenalError('A Google Apps Script authorization is required.', 'sign_in_required', 401)
+        if not greg.ready():
+            raise ArsenalError('Set the existing TICKETVAULT_API_KEY and persistent journal in Railway before installing the sheet control.', 'setup_required', 503)
+        return token
+
+    @site.post('/api/arsenal/sheet/check')
+    def sheet_check():
+        token = sheet_token()
+        greg.sheet_factory(token).editor()
+        with greg.journal.db() as db:
+            db.execute('SELECT 1').fetchone()
+        return jsonify(ready=True)
+
+    @site.post('/api/arsenal/sheet/prepare')
+    def sheet_prepare():
+        token = sheet_token()
+        preview = greg.preview(json_body().get('sourceRow'), token, replace_existing=True)
+        return jsonify(fingerprint=preview['fingerprint'])
+
+    @site.post('/api/arsenal/sheet/start')
+    def sheet_start():
+        token = sheet_token()
+        data = json_body()
+        if data.get('confirmed') is not True:
+            raise ArsenalError('Tick Generate in the spreadsheet to approve generation and replacement of this row’s old links.')
+        preview = greg.preview(data.get('sourceRow'), token, replace_existing=True)
+        if data.get('fingerprint') != preview['fingerprint']:
+            raise ArsenalError('The account row changed after the click. Tick Generate again after reviewing it.', 'source_changed', 409)
+        return jsonify(greg.start(preview, token))
+
+    @site.post('/api/arsenal/sheet/lookup')
+    def sheet_lookup():
+        token = sheet_token()
+        data = json_body()
+        sheet = greg.sheet_factory(token)
+        sheet.editor()
+        account, _ = sheet.account(data.get('sourceRow'))
+        if data.get('fingerprint') != identity(account):
+            raise ArsenalError('This account row moved or changed. Review the saved request before generating again.', 'source_changed', 409)
+        jobs = greg.jobs(account)
+        return jsonify(job=greg.public(jobs[0]) if jobs else None)
+
+    @site.post('/api/arsenal/sheet/jobs/<job_id>/sync')
+    def sheet_sync(job_id):
+        token = sheet_token()
+        data = json_body()
+        selected = data.get('selectedMember')
+        if selected is not None and (not isinstance(selected, str) or data.get('confirmed') is not True):
+            raise ArsenalError('Choose a returned membership in the spreadsheet before generation.')
+        return jsonify(greg.sync(job_id, token, selected))
 
     @site.errorhandler(ConnectionError)
     def google_error(error):

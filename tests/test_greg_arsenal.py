@@ -32,6 +32,9 @@ class Sheet:
     def accounts(self):
         return [copy.deepcopy(self.row)]
 
+    def verify_destination(self, row):
+        pass
+
     def account(self, row, *, credentials=False):
         self.reads.append(credentials)
         return copy.deepcopy(self.row), PASSWORD if credentials else None
@@ -171,6 +174,29 @@ class GregGenerationTests(unittest.TestCase):
         self.assertEqual(len(self.vault.paid()), 1)
         self.assertEqual(self.sheet.writes, [])
 
+    def test_sheet_mode_keeps_old_links_until_success_and_rejects_intervening_edit(self):
+        self.sheet.row.update(iosLink='https://example.com/old-ios', androidLink='https://example.com/old-android')
+        with self.assertRaises(ArsenalError):
+            self.service.preview(3, 'editor')
+        preview = self.service.preview(3, 'editor', replace_existing=True)
+        job = self.service.start(preview, 'editor')
+        self.assertEqual(self.sheet.row['iosLink'], 'https://example.com/old-ios')
+        self.assertEqual(self.sheet.writes, [])
+        self.sheet.row['iosLink'] = 'https://example.com/manual-edit'
+        with self.assertRaises(ArsenalError):
+            self.service.sync(job['id'], 'editor')
+        self.assertEqual(len(self.vault.paid()), 1)
+
+    def test_sheet_mode_generates_replacements_after_successful_import(self):
+        self.sheet.row.update(iosLink='https://example.com/old-ios', androidLink='https://example.com/old-android')
+        job = self.service.start(self.service.preview(3, 'editor', replace_existing=True), 'editor')
+        done = self.service.sync(job['id'], 'editor')
+        self.assertTrue(done['sheetSaved'])
+        self.assertEqual(self.sheet.row['iosLink'], 'https://my-tix.net/ios/demo')
+        saved = self.service.journal.get(job['id'])
+        self.assertEqual(saved['previousLinks'], ['https://example.com/old-ios', 'https://example.com/old-android'])
+        self.assertNotIn(PASSWORD, json.dumps(saved))
+
 
 class GregSheetTests(unittest.TestCase):
     def test_source_list_excludes_password_and_payment_values(self):
@@ -233,6 +259,21 @@ class GregSheetTests(unittest.TestCase):
                 with self.assertRaises(ArsenalError): sheet.write_links(job)
                 self.assertFalse(any(c.args[0] == 'PUT' for c in sheet.call.call_args_list))
 
+    def test_explicit_replacement_requires_both_links_and_unchanged_old_values(self):
+        sheet, job = self.writer()
+        old = ['https://example.com/old-ios', 'https://example.com/old-android']
+        sheet.account.return_value[0].update(iosLink=old[0], androidLink=old[1])
+        job.update(replaceLinks=True, previousLinks=old)
+        self.assertTrue(sheet.write_links(job))
+        sheet.call.reset_mock()
+        sheet.account.return_value[0]['iosLink'] = 'https://example.com/new-edit'
+        with self.assertRaises(ArsenalError): sheet.write_links(job)
+        self.assertFalse(any(c.args[0] == 'PUT' for c in sheet.call.call_args_list))
+        sheet.account.return_value[0]['iosLink'] = old[0]
+        job['result']['links']['google'] = ''
+        with self.assertRaises(ArsenalError): sheet.write_links(job)
+        self.assertFalse(any(c.args[0] == 'PUT' for c in sheet.call.call_args_list))
+
 
 class GregRouteTests(unittest.TestCase):
     def setUp(self):
@@ -286,4 +327,49 @@ class GregRouteTests(unittest.TestCase):
             self.assertEqual(self.browser['after_login'], '/arsenal')
         self.assertEqual(self.vault.calls, [])
         self.assertEqual(self.sheet.reads, [])
+
+    def test_sheet_routes_need_google_bearer_even_with_browser_cookie(self):
+        path = '/api/arsenal/sheet/prepare'
+        self.assertEqual(self.client.post(path, json={'sourceRow': 3}).status_code, 401)
+        headers = {'Authorization': 'Bearer script-google-token', 'Origin': 'https://elsewhere.example'}
+        self.assertEqual(self.client.post(path, json={'sourceRow': 3}, headers=headers).status_code, 403)
+        headers.pop('Origin')
+        self.sheet.denied = True
+        self.assertNotEqual(self.client.post(path, json={'sourceRow': 3}, headers=headers).status_code, 200)
+        self.assertEqual(self.vault.calls, [])
+        self.assertEqual(self.sheet.reads, [])
+
+    def test_sheet_setup_check_is_readonly_and_sets_no_browser_cookie(self):
+        response = self.client.post('/api/arsenal/sheet/check', json={}, headers={'Authorization': 'Bearer script-google-token'})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json['ready'])
+        self.assertNotIn('Set-Cookie', response.headers)
+        self.assertEqual(self.vault.calls, [])
+        self.assertEqual(self.sheet.reads, [])
+
+    def test_sheet_click_prepare_submit_lookup_and_poll_never_expose_password(self):
+        headers = {'Authorization': 'Bearer script-google-token'}
+        self.sheet.row.update(iosLink='https://example.com/old-ios', androidLink='https://example.com/old-android')
+        p = self.client.post('/api/arsenal/sheet/prepare', json={'sourceRow': 3}, headers=headers)
+        self.assertEqual(p.status_code, 200)
+        self.assertEqual(self.vault.calls, [])
+        self.assertEqual(self.sheet.reads, [False])
+        body = {'sourceRow': 3, 'fingerprint': p.json['fingerprint']}
+        self.assertEqual(self.client.post('/api/arsenal/sheet/start', json=body, headers=headers).status_code, 400)
+        bad = dict(body, confirmed=True, fingerprint='wrong')
+        self.assertEqual(self.client.post('/api/arsenal/sheet/start', json=bad, headers=headers).status_code, 409)
+        first = self.client.post('/api/arsenal/sheet/start', json=dict(body, confirmed=True), headers=headers)
+        self.assertEqual(first.status_code, 200)
+        replay = self.client.post('/api/arsenal/sheet/start', json=dict(body, confirmed=True), headers=headers)
+        self.assertEqual(replay.json['id'], first.json['id'])
+        lookup = self.client.post('/api/arsenal/sheet/lookup', json=body, headers=headers)
+        self.assertEqual(lookup.json['job']['id'], first.json['id'])
+        self.assertEqual(len(self.vault.paid()), 1)
+        done = self.client.post('/api/arsenal/sheet/jobs/' + first.json['id'] + '/sync', json={}, headers=headers)
+        self.assertEqual(done.status_code, 200)
+        self.assertTrue(done.json['sheetSaved'])
+        for response in (p, first, replay, lookup, done):
+            self.assertNotIn(PASSWORD, response.text)
+            self.assertNotIn('Set-Cookie', response.headers)
+        self.assertNotIn(PASSWORD, json.dumps(self.browser))
 

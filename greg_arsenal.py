@@ -24,6 +24,14 @@ def identity(account):
     return sha256(json.dumps({k: account.get(k) for k in fields}, sort_keys=True).encode()).hexdigest()
 
 
+def row_links(account):
+    return [account['iosLink'], account['androidLink']]
+
+
+def replacement_allowed(job, account):
+    return job.get('replaceLinks') is True and row_links(account) == job.get('previousLinks')
+
+
 def fixture_heading(value):
     return bool(re.match(r'^Arsenal\s+(?:v(?:s\.?)?|versus)\s+\S', str(value).strip(), re.I))
 
@@ -108,6 +116,18 @@ class GregSheet(LinkSheet):
             raise ArsenalError('This row needs a valid single-line password in column G.')
         return account, password
 
+    def verify_destination(self, row):
+        span = "'Arsenal 26/27'!X" + str(row) + ':Y' + str(row)
+        native = self.call('GET', '?ranges=' + quote(span, safe='') + '&includeGridData=true&fields=sheets(data(rowData(values(userEnteredValue,dataValidation,chipRuns))))')
+        if not native.get('sheets'):
+            raise ArsenalError('Could not verify the destination cells. No links were written.')
+        for sheet in native['sheets']:
+            for grid in sheet.get('data', []):
+                for r in grid.get('rowData', []):
+                    for cell in r.get('values', []):
+                        if cell.get('dataValidation') or cell.get('chipRuns') or 'formulaValue' in cell.get('userEnteredValue', {}):
+                            raise ArsenalError('X/Y contain a formula, dropdown or chip. Those cells were preserved.')
+
     def write_links(self, job):
         self.editor()
         row = job['account']['sourceRow']
@@ -119,19 +139,13 @@ class GregSheet(LinkSheet):
         wanted = [links.get('apple', ''), links.get('google', '')]
         if not any(wanted):
             return False
-        existing = [current['iosLink'], current['androidLink']]
-        if any(old and old != new for old, new in zip(existing, wanted)):
+        existing = row_links(current)
+        if job.get('replaceLinks') and not all(wanted):
+            raise ArsenalError('TicketVault did not return both iOS and Android links. Previous links were preserved.', 'incomplete_links', 409)
+        if any(old and old != new for old, new in zip(existing, wanted)) and not replacement_allowed(job, current):
             raise ArsenalError('X/Y already contain different links. They were preserved; review the saved result.', 'existing_links', 409)
         span = "'Arsenal 26/27'!X" + str(row) + ':Y' + str(row)
-        native = self.call('GET', '?ranges=' + quote(span, safe='') + '&includeGridData=true&fields=sheets(data(rowData(values(userEnteredValue,dataValidation,chipRuns))))')
-        if not native.get('sheets'):
-            raise ArsenalError('Could not verify the destination cells. No links were written.')
-        for sheet in native['sheets']:
-            for grid in sheet.get('data', []):
-                for r in grid.get('rowData', []):
-                    for cell in r.get('values', []):
-                        if cell.get('dataValidation') or cell.get('chipRuns') or 'formulaValue' in cell.get('userEnteredValue', {}):
-                            raise ArsenalError('X/Y contain a formula, dropdown or chip. Those cells were preserved.')
+        self.verify_destination(row)
         if existing != wanted:
             self.call('PUT', '/values/' + quote(span, safe='') + '?valueInputOption=RAW', {'values': [wanted]})
         saved = self.values([span])[0]
@@ -150,18 +164,21 @@ class GregArsenal:
     def ready(self):
         return bool(self.journal and self.vault.key)
 
-    def preview(self, row, token):
+    def preview(self, row, token, *, replace_existing=False):
         sheet = self.sheet_factory(token)
         sheet.editor()
         account, _ = sheet.account(row)
         if not account['fixture']:
             raise ArsenalError('This row has no Arsenal fixture heading above it. Check the worksheet before generation.')
-        if account['iosLink'] or account['androidLink']:
+        if not replace_existing and (account['iosLink'] or account['androidLink']):
             raise ArsenalError('This row already has one-time links in X/Y. Existing links will not be replaced.', 'existing_links', 409)
+        if replace_existing:
+            sheet.verify_destination(row)
         # Strip the club prefix; TicketVault handles opponent names plus extra date words.
         expected = re.sub(r'^Arsenal\s+(?:v(?:s\.?)?|versus)\s+', '', account['fixture'], flags=re.I).strip()
         return {'flow': 'greg-login', 'sheet': GREG_SHEET, 'account': account,
                 'fingerprint': identity(account), 'opponent': expected, 'date': account['fixture'],
+                'replaceLinks': replace_existing, 'previousLinks': row_links(account),
                 'numbers': [account['email'].casefold() + ':' + (account['member'] or 'single-member-login')]}
 
     def jobs(self, account):
@@ -183,12 +200,14 @@ class GregArsenal:
             account, password = sheet.account(preview['account']['sourceRow'], credentials=True)
             if identity(account) != preview['fingerprint']:
                 raise ArsenalError('This account row changed. Review it again.', 'source_changed', 409)
+            if row_links(account) != preview.get('previousLinks', ['', '']):
+                raise ArsenalError('The row’s links changed. Review it again before generation.', 'existing_links', 409)
             key = sha256(('greg-login:' + preview['fingerprint']).encode()).hexdigest()
             job, fresh = self.journal.claim({**preview, 'key': key, 'id': secrets.token_urlsafe(18),
                                              'state': 'prepared', 'createdAt': stamp(), 'sheetSaved': False})
             if not fresh and job['state'] != 'prepared':
                 return self.public(job)
-            if account['iosLink'] or account['androidLink']:
+            if (account['iosLink'] or account['androidLink']) and not replacement_allowed(job, account):
                 raise ArsenalError('One-time links already exist in X/Y; they were preserved.', 'existing_links', 409)
             job['state'] = 'login_submitting'
             self.journal.save(job)
@@ -260,7 +279,7 @@ class GregArsenal:
             account, _ = sheet.account(job['account']['sourceRow'])
             if identity(account) != job['fingerprint']:
                 raise ArsenalError('The Greg row changed or moved. Saved results were retained.', 'source_changed', 409)
-            if job['state'] in ('importing', 'matching', 'choose_member') and (account['iosLink'] or account['androidLink']):
+            if job['state'] in ('importing', 'matching', 'choose_member') and (account['iosLink'] or account['androidLink']) and not replacement_allowed(job, account):
                 raise ArsenalError('One-time links appeared in X/Y after this request started. They were preserved; review TicketVault before continuing.', 'existing_links', 409)
             if job['state'] in ('login_submitting', 'onetime_submitting', 'uncertain'):
                 job['message'] = job.get('message') or 'A generation response is unconfirmed. Check TicketVault; no automatic retry.'
