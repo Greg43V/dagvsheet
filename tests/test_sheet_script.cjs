@@ -7,7 +7,7 @@ const id = '1OXV7UCfwwcUi7pCNzxA5juUUyTGNOinbdMeHYbQAdro', gid = 649772671;
 const fingerprint = 'a'.repeat(64), key = 'arsenal.row.5';
 function fixture(dispatch) {
   const properties = new Map([['arsenal.editTrigger', 'edit-test'], ['arsenal.pollTrigger', 'poll-test']]);
-  const cells = new Map(), rules = new Map(), formulas = new Map(), calls = [], triggers = [], alerts = [];
+  const cells = new Map(), rules = new Map(), formulas = new Map(), calls = [], triggers = [], alerts = [], toasts = [], logs = [];
   cells.set('1:32','Generate');cells.set('1:33','Link status');
   let written = null;
   const props = {getProperty: k=>properties.get(k)||null, setProperty:(k,v)=>properties.set(k,v), deleteProperty:k=>properties.delete(k), getProperties:()=>Object.fromEntries(properties)};
@@ -24,10 +24,11 @@ function fixture(dispatch) {
     setDataValidation(v){rules.set(`${row}:${col}`,v);return this;}
   });
   sheet={getName:()=> 'Arsenal 26/27',getSheetId:()=>gid,getMaxRows:()=>8,getRange:range};
-  book={getId:()=>id,getSheetById:()=>sheet,getActiveRange:()=>range(5,32),toast:()=>{}};
+  book={getId:()=>id,getSheetById:()=>sheet,getActiveRange:()=>range(5,32),toast:(...args)=>toasts.push(args)};
   const menu={addItem(){return this},addToUi(){}};
   const context={
-    SpreadsheetApp:{openById:()=>book,getActiveSpreadsheet:()=>book,DataValidationCriteria:{CHECKBOX:'CHECKBOX'},getUi:()=>({alert:t=>alerts.push(t),createMenu:()=>menu}),newDataValidation:()=>({requireValueInList(values){this.values=values;return this},setAllowInvalid(){return this},build(){return {choices:this.values}}})},
+    console:{log:message=>logs.push(message)},
+    SpreadsheetApp:{openById:()=>book,getActiveSpreadsheet:()=>book,DataValidationCriteria:{CHECKBOX:'CHECKBOX'},getUi:()=>({alert:t=>{alerts.push(t);throw Error('Blocking setup dialogs are forbidden');},createMenu:()=>menu}),newDataValidation:()=>({requireValueInList(values){this.values=values;return this},setAllowInvalid(){return this},build(){return {choices:this.values}}})},
     PropertiesService:{getDocumentProperties:()=>props},
     ScriptApp:{getOAuthToken:()=> 'test-oauth-not-for-storage',getProjectTriggers:()=>[],deleteTrigger:()=>{},newTrigger:function(name){return {forSpreadsheet(){return this},onEdit(){return this},onOpen(){return this},timeBased(){return this},everyMinutes(){return this},create(){const trigger={getUniqueId:()=>name+'-uid'};triggers.push(name);return trigger}}}},
     LockService:{getDocumentLock:()=>({tryLock:()=>true,releaseLock:()=>{}}),getScriptLock:()=>({tryLock:()=>true,releaseLock:()=>{}})},
@@ -44,7 +45,7 @@ function fixture(dispatch) {
     }}
   };
   vm.createContext(context);vm.runInContext(code,context);
-  return {context,properties,cells,rules,formulas,calls,triggers,alerts,get written(){return written},range,book,props,
+  return {context,properties,cells,rules,formulas,calls,triggers,alerts,toasts,logs,get written(){return written},range,book,props,
     save:item=>properties.set(key,JSON.stringify(item)),load:()=>JSON.parse(properties.get(key)||'null'),
     edit:(column,value,triggerUid='edit-test')=>context.arsenalSheetEdited({source:book,range:range(5,column),value,triggerUid})};
 }
@@ -100,7 +101,10 @@ const finished={id:'job-1',state:'finished',sheetSaved:true};
 {
   const f=fixture(path=>{assert.equal(path,'check');return {ready:true}});
   f.cells.set('1:32','Generate links');f.cells.set('1:33','');f.context.setupArsenalLinks();
-  assert.equal(f.calls.length,1);assert.equal(f.triggers.length,3);assert.equal(f.alerts.length,1);
+  assert.equal(f.calls.length,1);assert.equal(f.triggers.length,3);assert.equal(f.alerts.length,0);
+  assert.equal(f.toasts.length,1);assert.match(f.toasts[0][0],/Installed/);
+  assert.match(f.logs.at(-1),/Arsenal setup complete/);
+  assert(!JSON.stringify(f.logs).includes('test-oauth'));
   const valueRequests=f.written.requests.filter(r=>r.updateCells);
   assert.equal(valueRequests.length,2);
   assert(valueRequests.every(r=>r.updateCells.range.startColumnIndex===31&&r.updateCells.range.endColumnIndex<=33));

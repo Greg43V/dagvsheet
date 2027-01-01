@@ -67,6 +67,21 @@ through an available authenticated browser session. Until then the old AF
 shortcuts remain; the in-sheet trigger is not active. Do not label the feature
 installed solely because the Railway endpoints are deployed.
 
+Setup finishes with a nonblocking spreadsheet notification and an **Arsenal setup
+complete** execution-log entry. It does not wait for a popup to be dismissed.
+Older script copies used a blocking `SpreadsheetApp.getUi().alert(...)` at the end,
+which can leave the editor waiting until Google's six-minute timeout. Replace
+that final alert line with these two lines inside `setupArsenalLinks`, save and
+run setup again:
+
+```javascript
+source.book.toast('Installed. Tick Generate beside an account.', 'Arsenal links', 8);
+console.log('Arsenal setup complete.');
+```
+
+Alternatively copy the current full script for progress logs at every setup stage.
+Setup itself does not start paid generation.
+
 ## Verification without credits
 
 Run `node tests/test_sheet_script.cjs` from the repository root. It uses a mocked

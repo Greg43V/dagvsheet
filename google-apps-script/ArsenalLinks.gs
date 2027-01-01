@@ -39,10 +39,13 @@ function arsenalCall_(path, body) {
 }
 
 function setupArsenalLinks() {
+  const startedAt = Date.now();
+  console.log('Arsenal setup: checking the spreadsheet and Railway connection.');
   const active = SpreadsheetApp.getActiveSpreadsheet();
   if (!active || active.getId() !== ARSENAL_SHEET.id) throw new Error('Install this script through Extensions → Apps Script in Greg worksheet.');
   const source = arsenalSource_(true), sheet = source.sheet, end = sheet.getMaxRows();
   arsenalCall_('check'); // Proves editor access and configured Railway key/storage. No generation.
+  console.log('Arsenal setup: checking the existing Generate/status cells.');
   const range = sheet.getRange(1, ARSENAL_SHEET.generate, end, 2);
   const values = range.getValues(), formulas = range.getFormulas();
   const validation = range.getDataValidations();
@@ -74,11 +77,13 @@ function setupArsenalLinks() {
     {updateDimensionProperties: {range: {sheetId: ARSENAL_SHEET.gid, dimension: 'COLUMNS', startIndex: 31, endIndex: 32}, properties: {pixelSize: 110, hiddenByUser: false}, fields: 'pixelSize,hiddenByUser'}},
     {updateDimensionProperties: {range: {sheetId: ARSENAL_SHEET.gid, dimension: 'COLUMNS', startIndex: 32, endIndex: 33}, properties: {pixelSize: 300, hiddenByUser: false}, fields: 'pixelSize,hiddenByUser'}}
   ];
+  console.log('Arsenal setup: installing checkbox controls.');
   const response = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + ARSENAL_SHEET.id + ':batchUpdate', {
     method: 'post', contentType: 'application/json', headers: {Authorization: 'Bearer ' + ScriptApp.getOAuthToken()},
     payload: JSON.stringify({requests: requests}), muteHttpExceptions: true, followRedirects: false
   });
   if (response.getResponseCode() !== 200) throw new Error('Google could not install the Generate controls. Check edit permission; no account or ticket columns were changed.');
+  console.log('Arsenal setup: installing the edit and progress triggers.');
   const handlers = ['arsenalSheetEdited', 'pollArsenalLinks', 'arsenalSheetOpened'];
   ScriptApp.getProjectTriggers().forEach(function(t) { if (handlers.includes(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
   const edit = ScriptApp.newTrigger('arsenalSheetEdited').forSpreadsheet(source.book).onEdit().create();
@@ -88,7 +93,10 @@ function setupArsenalLinks() {
   props.setProperty(ARSENAL_SHEET.editTrigger, String(edit.getUniqueId()));
   props.setProperty(ARSENAL_SHEET.pollTrigger, String(poll.getUniqueId()));
   arsenalSheetOpened();
-  SpreadsheetApp.getUi().alert('Installed. Tick Generate beside an account. Progress appears in Link status and the iOS/Android links are saved on that row. Only your clicks start new generation.');
+  // A modal alert suspends the server execution while the editor is in another
+  // tab. A toast reports completion without waiting for a user response.
+  source.book.toast('Installed. Tick Generate beside an account.', 'Arsenal links', 8);
+  console.log('Arsenal setup complete (' + Math.round((Date.now() - startedAt) / 1000) + ' seconds).');
 }
 
 function arsenalSheetOpened() {
