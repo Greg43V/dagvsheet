@@ -8,11 +8,15 @@ needed in the script.
 2. If the project already has code, leave it in place. Click **+ → Script**, name
    the new file `ArsenalLinks`, and paste the full contents of
    [ArsenalLinks.gs](ArsenalLinks.gs). Save.
-3. Select **setupArsenalLinks** in the function selector and click **Run**.
+3. In the Apps Script editor, click **+** beside **Services**, select **Google
+   Sheets API** (v4), then **Add**. This enables REST API access for the script's
+   default Google Cloud project. With a custom Cloud project, enable Google Sheets
+   API in that same project's Cloud Console as well.
+4. Select **setupArsenalLinks** in the function selector and click **Run**.
    Choose the Google account that edits Greg worksheet and complete Google's
    authorization. Do not bypass an organization policy or blocked app warning;
    a Workspace administrator must allow the necessary permissions if blocked.
-4. Return to **Arsenal 26/27**. There is now a **Generate** checkbox in AF for each
+5. Return to **Arsenal 26/27**. There is now a **Generate** checkbox in AF for each
    account and **Link status** in AG. Tick Generate on one intended account.
 
 The checkbox is the approval to use that row's login, incur TicketVault's normal
@@ -71,3 +75,15 @@ checkbox routing, family selection, progress, interrupted submissions and safe
 reconciliation. The Python suite covers backend Google access and replacement
 writes. A real installed trigger and real paid account still require a selected
 live test after Google authorization.
+
+## Setup errors
+
+The backend reports Google's standard error reason without returning private
+Google response bodies. `sheet_api_disabled` means enable Google Sheets API for
+the Apps Script project's API consumer, as in step 3. `sheet_scope_required`
+means reauthorize full `https://www.googleapis.com/auth/spreadsheets` permission;
+with an explicit manifest, include that scope. `sheet_auth_required` means the
+Google token was not accepted. `sheet_not_found` means the account cannot access
+the target workbook. A plain HTTP 403 needs the authorizing editor account,
+protected header/output ranges or Workspace policy checked. These failures do
+not prove a TicketVault key is invalid. Setup does not generate paid passes.

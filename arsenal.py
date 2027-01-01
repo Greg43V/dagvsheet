@@ -205,7 +205,27 @@ class LinkSheet:
         except requests.RequestException:
             raise ArsenalError('Could not confirm the spreadsheet write. Recheck this saved request; do not generate again.', 'sheet_unavailable', 502) from None
         if r.status_code != 200:
-            raise ArsenalError('Could not write Arsenal links. Check your spreadsheet edit permission, then recheck the saved request.', 'sheet_denied', 502)
+            # Error bodies can contain private cell values. Classify Google's
+            # standard reason codes, but never return its raw message or body.
+            try:
+                body = r.json()
+                error = body.get('error', {}) if isinstance(body, dict) else {}
+                error = error if isinstance(error, dict) else {}
+                entries = [*(error.get('details') or []), *(error.get('errors') or [])]
+                reasons = {e['reason'] for e in entries if isinstance(e, dict) and isinstance(e.get('reason'), str)}
+            except (ValueError, TypeError):
+                reasons = set()
+            if reasons & {'SERVICE_DISABLED', 'accessNotConfigured'}:
+                raise ArsenalError('Google Sheets API is not enabled for the Apps Script Google Cloud project. In Apps Script, click + beside Services, select Google Sheets API, click Add, then run setupArsenalLinks again. For a custom Cloud project, enable the API in that same project.', 'sheet_api_disabled', 502)
+            if reasons & {'ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'insufficientPermissions'}:
+                raise ArsenalError('Google authorization is missing the spreadsheets permission. Grant https://www.googleapis.com/auth/spreadsheets in Apps Script authorization, then run setupArsenalLinks again.', 'sheet_scope_required', 403)
+            if r.status_code == 401:
+                raise ArsenalError('Google did not accept this authorization token. Reauthorize the Google connection and retry the saved request.', 'sheet_auth_required', 401)
+            if r.status_code == 404:
+                raise ArsenalError('This Google account cannot find the target spreadsheet. Check the spreadsheet account and sharing permissions.', 'sheet_not_found', 404)
+            if r.status_code == 403:
+                raise ArsenalError('Google Sheets refused this request (HTTP 403). Check that the authorizing account is an editor and can edit the header and destination cells; a protected range or Workspace policy can also block it.', 'sheet_denied', 403)
+            raise ArsenalError('Google Sheets refused the request (HTTP ' + str(r.status_code) + '). No automatic retry was sent; recheck the saved request.', 'sheet_denied', 502)
         return r.json()
 
     def ensure(self):

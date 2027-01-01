@@ -276,6 +276,37 @@ class SheetTests(unittest.TestCase):
 
 
 class ClientTests(unittest.TestCase):
+    def test_google_errors_distinguish_api_scope_account_and_permissions_without_private_bodies(self):
+        cases = [
+            (403, {'details': [{'reason': 'SERVICE_DISABLED'}]}, 'sheet_api_disabled', 'Services'),
+            (403, {'errors': [{'reason': 'accessNotConfigured'}]}, 'sheet_api_disabled', 'Services'),
+            (403, {'details': [{'reason': 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'}]}, 'sheet_scope_required', 'spreadsheets'),
+            (403, {'errors': [{'reason': 'insufficientPermissions'}]}, 'sheet_scope_required', 'spreadsheets'),
+            (401, {}, 'sheet_auth_required', 'Reauthorize'),
+            (404, {}, 'sheet_not_found', 'sharing'),
+            (403, {}, 'sheet_denied', 'protected range'),
+            (400, {}, 'sheet_denied', 'HTTP 400'),
+        ]
+        for status, error, code, hint in cases:
+            with self.subTest(status=status, code=code):
+                transport = Mock()
+                transport.request.return_value = Mock(status_code=status)
+                transport.request.return_value.json.return_value = {'error': dict(error, message='private-password-or-cell-value')}
+                with self.assertRaises(ArsenalError) as caught:
+                    LinkSheet('sheet-test', 'private-google-token', transport).call('GET', '?fields=sheets(properties)')
+                self.assertEqual(caught.exception.code, code)
+                self.assertIn(hint, str(caught.exception))
+                self.assertNotIn('private-', str(caught.exception))
+
+    def test_google_html_failure_keeps_a_safe_status_message(self):
+        transport = Mock()
+        transport.request.return_value = Mock(status_code=503)
+        transport.request.return_value.json.side_effect = ValueError('private-body')
+        with self.assertRaises(ArsenalError) as caught:
+            LinkSheet('sheet-test', 'token', transport).call('GET', '')
+        self.assertIn('HTTP 503', str(caught.exception))
+        self.assertNotIn('private-body', str(caught.exception))
+
     def test_client_never_follows_redirects_or_echoes_upstream_secrets(self):
         transport = Mock(); transport.request.return_value = Mock(status_code=302, text='secret-key-and-body')
         with self.assertRaises(ArsenalError) as caught:
