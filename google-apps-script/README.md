@@ -87,3 +87,9 @@ Google token was not accepted. `sheet_not_found` means the account cannot access
 the target workbook. A plain HTTP 403 needs the authorizing editor account,
 protected header/output ranges or Workspace policy checked. These failures do
 not prove a TicketVault key is invalid. Setup does not generate paid passes.
+
+When available, the disabled-API error includes Google's numeric API consumer
+project ID and a fixed Google Console link for that exact project. This is useful
+when Apps Script shows `Default` and `Sheets` is already listed. The identifier is
+safe to share for diagnosis. Do not create/switch Cloud projects or replace keys
+just to clear this error; first identify the consumer Google actually named.

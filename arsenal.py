@@ -216,6 +216,26 @@ class LinkSheet:
             except (ValueError, TypeError):
                 reasons = set()
             if reasons & {'SERVICE_DISABLED', 'accessNotConfigured'}:
+                # A managed/default Apps Script project may hide its number in
+                # the editor. Google's consumer ID identifies the actual block.
+                # Only numeric project IDs are exposed, never arbitrary metadata.
+                projects = set()
+                for entry in entries:
+                    metadata = entry.get('metadata') if isinstance(entry, dict) else None
+                    if not isinstance(metadata, dict) or metadata.get('service') not in (None, 'sheets.googleapis.com'):
+                        continue
+                    consumer = metadata.get('consumer')
+                    match = re.fullmatch(r'projects/([0-9]{1,24})', consumer) if isinstance(consumer, str) else None
+                    if match:
+                        projects.add(match[1])
+                message = error.get('message')
+                if not projects and isinstance(message, str):
+                    match = re.search(r'has not been used in project ([0-9]{1,24})\b', message)
+                    if match:
+                        projects.add(match[1])
+                if len(projects) == 1:
+                    project = next(iter(projects))
+                    raise ArsenalError('Google reports Sheets API disabled for API consumer project ' + project + '. Exact API settings: https://console.cloud.google.com/apis/library/sheets.googleapis.com?project=' + project + ' . If Apps Script shows Default and Sheets is already listed under Services, share this project number before changing projects.', 'sheet_api_disabled', 502)
                 raise ArsenalError('Google Sheets API is not enabled for the Apps Script Google Cloud project. In Apps Script, click + beside Services, select Google Sheets API, click Add, then run setupArsenalLinks again. For a custom Cloud project, enable the API in that same project.', 'sheet_api_disabled', 502)
             if reasons & {'ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'insufficientPermissions'}:
                 raise ArsenalError('Google authorization is missing the spreadsheets permission. Grant https://www.googleapis.com/auth/spreadsheets in Apps Script authorization, then run setupArsenalLinks again.', 'sheet_scope_required', 403)

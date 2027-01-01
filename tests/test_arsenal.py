@@ -307,6 +307,28 @@ class ClientTests(unittest.TestCase):
         self.assertIn('HTTP 503', str(caught.exception))
         self.assertNotIn('private-body', str(caught.exception))
 
+    def test_disabled_api_reports_only_validated_consumer_project(self):
+        cases = [
+            ({'details': [{'reason': 'SERVICE_DISABLED', 'metadata': {'service': 'sheets.googleapis.com', 'consumer': 'projects/123456789012', 'private_key': 'private-secret'}}], 'message': 'private-body'}, '123456789012'),
+            ({'errors': [{'reason': 'accessNotConfigured'}], 'message': 'Google Sheets API has not been used in project 123456789012 before. private-body'}, '123456789012'),
+            ({'details': [{'reason': 'SERVICE_DISABLED', 'metadata': {'consumer': 'projects/private-secret', 'activationUrl': 'https://untrusted.example/private-secret'}}], 'message': 'private-body'}, None),
+        ]
+        for error, project in cases:
+            with self.subTest(project=project):
+                transport = Mock()
+                transport.request.return_value = Mock(status_code=403)
+                transport.request.return_value.json.return_value = {'error': error}
+                with self.assertRaises(ArsenalError) as caught:
+                    LinkSheet('sheet-test', 'token', transport).call('GET', '')
+                text = str(caught.exception)
+                self.assertEqual(caught.exception.code, 'sheet_api_disabled')
+                self.assertNotIn('private-', text)
+                self.assertNotIn('untrusted.example', text)
+                if project:
+                    self.assertIn('https://console.cloud.google.com/apis/library/sheets.googleapis.com?project=' + project, text)
+                else:
+                    self.assertNotIn('?project=', text)
+
     def test_client_never_follows_redirects_or_echoes_upstream_secrets(self):
         transport = Mock(); transport.request.return_value = Mock(status_code=302, text='secret-key-and-body')
         with self.assertRaises(ArsenalError) as caught:
